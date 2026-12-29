@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>台灣麻將｜十六張線上對戰</title>
+<meta name="description" content="免安裝的台灣十六張麻將。隨機配對四人連線，人不夠時由電腦補位。">
+<meta name="theme-color" content="#0d4540">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 80'%3E%3Crect width='60' height='80' rx='9' fill='%231f8a64'/%3E%3Crect width='60' height='70' rx='9' fill='%23fdfaf0'/%3E%3Crect x='27' y='12' width='6' height='48' fill='%23c3272b'/%3E%3Crect x='13' y='22' width='34' height='22' fill='none' stroke='%23c3272b' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&text=%E4%B8%80%E4%BA%8C%E4%B8%89%E5%9B%9B%E4%BA%94%E5%85%AD%E4%B8%83%E5%85%AB%E4%B9%9D%E8%90%AC%E6%9D%B1%E5%8D%97%E8%A5%BF%E5%8C%97%E4%B8%AD%E7%99%BC%E6%98%A5%E5%A4%8F%E7%A7%8B%E5%86%AC%E6%A2%85%E8%98%AD%E7%AB%B9%E8%8F%8A%E5%8F%B0%E7%81%A3%E9%BA%BB%E5%B0%87%E5%90%83%E7%A2%B0%E6%A7%93%E8%83%A1%E8%87%AA%E6%91%B8%E8%A3%9C%E8%8A%B1%E9%81%8E%E6%9A%97%E5%8A%A0%E6%B5%81%E5%B1%80%E9%A2%A81234&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- 首頁 -->
+<main id="home" class="screen home">
+  <section class="hero">
+    <h1 class="hero-tiles" aria-label="台灣麻將"></h1>
+    <p class="hero-line">十六張，四個人，開網頁就能打。</p>
+    <div class="hero-row" aria-hidden="true"></div>
+  </section>
+  <section class="door">
+    <form id="home-form" autocomplete="off">
+      <label for="nick">你的暱稱</label>
+      <input id="nick" name="nick" maxlength="8" placeholder="最多 8 個字" enterkeyhint="done">
+      <button type="submit" class="btn main" id="go-match">隨機配對
+        <small>和線上的人湊一桌</small></button>
+      <button type="button" class="btn" id="go-solo">單機練習
+        <small>和三個電腦打，不用連線</small></button>
+    </form>
+    <div class="friends">
+      <h2>和朋友打</h2>
+      <form id="join-form" autocomplete="off">
+        <label for="code">房號</label>
+        <div class="join-row">
+          <input id="code" maxlength="5" placeholder="5 碼" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+          <button type="submit" class="btn small">加入</button>
+        </div>
+      </form>
+      <div class="make-row">
+        <label for="rounds">打多久</label>
+        <select id="rounds">
+          <option value="1">一圈（東風圈）</option>
+          <option value="2">兩圈</option>
+          <option value="4">一將（四圈）</option>
+        </select>
+        <button type="button" class="btn small" id="go-room">開房間</button>
+      </div>
+    </div>
+    <button type="button" class="link" data-open="rules">規則與台數表</button>
+    <p id="home-msg" class="msg" role="status"></p>
+  </section>
+</main>
+
+<!-- 等人 -->
+<main id="wait" class="screen wait" hidden>
+  <div class="wait-box">
+    <h2 id="wait-title">配對中</h2>
+    <p id="wait-note" role="status"></p>
+    <ol id="wait-seats"></ol>
+    <div id="wait-code" hidden>
+      <span>房號</span><strong id="wait-code-text"></strong>
+      <button type="button" class="btn small" id="copy-link">複製邀請連結</button>
+    </div>
+    <div class="wait-actions">
+      <button type="button" class="btn main" id="wait-start" hidden>現在開打，電腦補位</button>
+      <button type="button" class="btn" id="wait-leave">離開</button>
+    </div>
+  </div>
+</main>
+
+<!-- 牌桌 -->
+<main id="game" class="screen game" hidden>
+  <div id="stage" class="stage">
+    <section class="opp opp-top" id="opp-2"></section>
+    <section class="opp opp-left" id="opp-3"></section>
+    <section class="opp opp-right" id="opp-1"></section>
+
+    <section class="mat" aria-label="牌桌">
+      <div class="river r-top" id="river-2"></div>
+      <div class="river r-left" id="river-3"></div>
+      <div class="compass" id="compass">
+        <span class="wind w0"></span><span class="wind w1"></span><span class="wind w2"></span><span class="wind w3"></span>
+        <div class="compass-mid">
+          <b id="c-round"></b>
+          <span id="c-left"></span>
+          <span id="c-lian"></span>
+        </div>
+      </div>
+      <div class="river r-right" id="river-1"></div>
+      <div class="river r-bottom" id="river-0"></div>
+    </section>
+
+    <section class="mine" aria-label="我的牌">
+      <div class="my-bar">
+        <div id="my-info" class="my-info"></div>
+        <div id="my-flowers" class="flowers"></div>
+        <div id="hint" class="hint" role="status"></div>
+        <div id="actions" class="actions"></div>
+      </div>
+      <div id="timer" class="timer" hidden><i></i></div>
+      <div class="my-row">
+        <div id="hand" class="hand"></div>
+        <div id="my-melds" class="melds"></div>
+      </div>
+    </section>
+
+    <div id="callouts" aria-live="polite"></div>
+    <nav class="tools">
+      <button type="button" class="tool" id="t-auto" aria-pressed="false">託管</button>
+      <button type="button" class="tool" id="t-say" aria-haspopup="true" aria-expanded="false">說話</button>
+      <button type="button" class="tool" id="t-sound" aria-pressed="true">聲音</button>
+      <button type="button" class="tool" data-open="rules">台數</button>
+      <button type="button" class="tool" id="t-leave">離開</button>
+      <div id="say-menu" class="say-menu" hidden></div>
+    </nav>
+    <div id="link-note" class="link-note" role="alert" hidden>和房主的連線中斷，正在接回…</div>
+    <section id="result" class="result" hidden aria-label="本局結果"></section>
+    <button type="button" class="btn small peek" id="peek" hidden>回到結果</button>
+  </div>
+</main>
+
+<dialog id="rules" class="sheet" aria-labelledby="rules-h">
+  <h2 id="rules-h">規則與台數表</h2>
+  <div class="sheet-body">
+    <ul>
+      <li>共 144 張牌。每人 16 張，湊成五組面子加一對眼就胡牌。沒有最低台數限制。</li>
+      <li>摸到花牌自動從牌尾補一張。最後 16 張不摸（鐵八墩），摸完沒人胡就是流局。</li>
+      <li>順序是胡、碰和槓、吃。只能吃上家的牌。同一張牌多人喊胡，全部都算（一炮多響）。</li>
+      <li>過水：放掉可以胡的牌之後，要等自己摸過牌或吃碰過，才能再胡別人的牌。</li>
+      <li>莊家胡牌或流局就連莊，否則換下家當莊。</li>
+      <li>放槍的人付「底＋台數×每台」。自摸由三家各付一份。底 <b id="r-base"></b>，每台 <b id="r-tai"></b>。</li>
+    </ul>
+    <table>
+      <thead><tr><th>牌型</th><th>台</th><th>說明</th></tr></thead>
+      <tbody id="tai-body"></tbody>
+    </table>
+    <p class="fine">各地算法不同，這裡採用常見的一種。沒有列在表上的牌型（例如嚦咕嚦咕、十六不搭、報聽）不計。</p>
+  </div>
+  <form method="dialog"><button class="btn small">關閉</button></form>
+</dialog>
+
+<dialog id="ask-leave" class="sheet narrow" aria-labelledby="leave-h">
+  <h2 id="leave-h">要離開牌桌嗎？</h2>
+  <p id="leave-text"></p>
+  <form method="dialog" class="row">
+    <button class="btn small" value="stay">繼續打</button>
+    <button class="btn small warn" value="go">離開</button>
+  </form>
+</dialog>
+
+<script src="js/config.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/game.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/table.js"></script>
+<script src="js/net.js"></script>
+<script src="js/art.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
