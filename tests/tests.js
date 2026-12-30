@@ -163,6 +163,50 @@
     eq('放掉胡牌後過水', g.passed[3], true);
   }
   {
+    // 過水不碰：2 家有一對五萬，0 家打五萬沒碰，接著 1 家也打五萬
+    const hands = [
+      '5m 111222333p 1234s 東南西',
+      '5m 459p 258s 678s 東南西北 中發',
+      '55m 99p 147s 369s 東西北 中發白',
+      '147m 258p 369s 東南西北 中發白'
+    ];
+    const start = () => {
+      const g = game(hands, '1m 8m');
+      g.act(0, { a: 'discard', tile: idOf(g, 0, '5m') });
+      return g;
+    };
+    const g = start();
+    eq('第一次可以碰', g.legal(2), { pong: true });
+    g.act(2, { a: 'pass' });
+    g.act(1, { a: 'discard', tile: idOf(g, 1, '5m') });
+    eq('過水不碰：自己摸牌前，下一個人打同一張也不能碰', [g.phase, g.turn, g.melds[2].length], ['turn', 2, 0]);
+    const other = start();
+    other.act(2, { a: 'pass' });
+    other.act(1, { a: 'discard', tile: idOf(other, 1, '9p') });
+    eq('放掉五萬後，別的牌還是可以碰', other.legal(2), { pong: true });
+    other.act(2, { a: 'pass' });
+    eq('自己摸過牌後，過水不碰就解除', [other.turn, other.missed && other.missed[2]], [2, []]);
+  }
+  {
+    // 過水不胡：3 家聽二五萬，放掉 0 家的五萬後碰九條，還沒摸牌前 1 家又打五萬
+    const g = game([
+      '5m 111222333p 1234s 東南西',
+      '5m 9s 45p 258s 147p 東南西北 中發',
+      '147m 258p 36s 東南西北 中發白白',
+      '34m 666777888p 789s 99s'
+    ], '1m 北 9m 8m 6m');
+    g.act(0, { a: 'discard', tile: idOf(g, 0, '5m') });
+    g.act(3, { a: 'pass' });
+    g.act(1, { a: 'discard', tile: idOf(g, 1, '9s') });
+    g.act(3, { a: 'pong' });
+    g.act(3, { a: 'discard', tile: idOf(g, 3, '8p') });
+    g.act(0, { a: 'discard', tile: g.drawn });
+    g.act(1, { a: 'discard', tile: idOf(g, 1, '5m') });
+    eq('過水不胡：自己摸牌前不能胡，吃碰過也一樣', [g.phase, g.turn, g.passed[3]], ['turn', 2, true]);
+    g.act(2, { a: 'discard', tile: g.drawn });
+    eq('自己摸過牌後，過水就解除', [g.phase, g.turn, g.passed[3]], ['turn', 3, false]);
+  }
+  {
     const g = game([
       '5m 111222333p 1234s 東南西',
       '34m 444555p 456s 789s 白白',
@@ -305,6 +349,25 @@
     const e = MJ.explain(read('手東 手9s 手5m 手4p 手5s 手6s 摸1s 摸北 摸8p 摸4m 摸2p 摸南 摸3s'));
     eq('會說明理由', [e.state, e.why.length > 0], ['ting', true]);
 
+    // 從真人紀錄整理的習慣：中後段還在從手裡換牌，多半還沒聽
+    const swap = '手東 手9s 手1m 手西 摸1p 手5m';
+    const mind = [null, null, MJ.START, null];
+    eq('中後段手打看得出是在換牌，摸打或前四張不算', [has(read(swap), 'lateSwap'), has(read(swap + ' 摸9p'), 'lateSwap'), has(read('手東 手9s 手1m 手西'), 'lateSwap')],
+      [[true], [false], [false]]);
+    eq('看玩家本人時，還在換牌的聽牌機率會調低', read(swap, mind).ting < read(swap).ting * 0.6, true);
+    eq('玩家本人摸打時，判斷和原本一樣', read(swap + ' 摸9p', mind).ting, read(swap + ' 摸9p').ting);
+    eq('電腦看電腦不受影響', [MJ.PRIOR.ting.lateSwap, MJ.PLAIN.ting.lateSwap, MJ.PRIOR.ting.quickCall], [undefined, undefined, -0.2]);
+    const early = (at, who) => {
+      const v = game(FAR).viewFor(0);
+      const t = T('東 9s 1m 西 1p 9m 1s').map(out => ({ out, how: 'drawn', ms: 900 }));
+      t.splice(at, 0, { call: 'pong', t: one('5m') });
+      v.players[2].trail = t.map((e, i) => Object.assign(e, { n: 10 + i }));
+      return MJ.readTable(v, who)[2];
+    };
+    eq('玩家本人一開局就吃碰，聽牌機率調低；晚一點才吃碰就不變',
+      [early(1, mind).ting < early(1).ting * 0.8, early(6, mind).ting === early(6).ting], [true, true]);
+    eq('會說出「還在換牌」', [MJ.explain(read(swap, mind), MJ.START).mood, MJ.explain(read(swap)).mood], ['還在換牌，應該還沒聽牌', '正常整理牌']);
+
     /* ---------- 學習：對答案後才調整，而且不會越學越差 ---------- */
     const rand = mulberry(7);
     const sample = habit => {
@@ -321,20 +384,20 @@
     const odd = x => (x.partOut ? 0.85 : x.still3 ? 0.03 : 0.1);
     const reader = new MJ.Reader();
     reader.learn(Array.from({ length: 20 }, () => sample(odd)));
-    eq('看得不夠多時先用一般判斷', same(reader.mind, MJ.PRIOR), true);
+    eq('看得不夠多時先用起始判斷', same(reader.mind, MJ.START), true);
     for (let i = 0; i < 40; i++) reader.learn(Array.from({ length: 10 }, () => sample(odd)));
     const exam = Array.from({ length: 400 }, () => sample(odd));
-    eq('看了四十局後，比起始判斷更懂這位玩家', [reader.trusted('ting'), loss(reader.mind, exam) < loss(MJ.PRIOR, exam)], [true, true]);
+    eq('看了四十局後，比起始判斷更懂這位玩家', [reader.trusted('ting'), loss(reader.mind, exam) < loss(MJ.START, exam)], [true, true]);
     const again = new MJ.Reader(JSON.parse(JSON.stringify(reader)));
     eq('記憶存檔後可以完整讀回', same(again.mind, reader.mind) && again.hands === reader.hands, true);
-    eq('壞掉的存檔不會影響判斷', same(new MJ.Reader({ v: 1, mine: { ting: { one: 'x', junk: 9 } }, score: { ting: { n: 'a' } } }).mind, MJ.PRIOR), true);
+    eq('壞掉的存檔不會影響判斷', same(new MJ.Reader({ v: 1, mine: { ting: { one: 'x', junk: 9 } }, score: { ting: { n: 'a' } } }).mind, MJ.START), true);
     let worse = 0;
     for (let k = 0; k < 20; k++) { // 照一般習慣打的人：學習後不該明顯變差
-      const usual = x => { let z = 0; for (const f in x) z += (MJ.PRIOR.ting[f] || 0) * x[f]; return 1 / (1 + Math.exp(-z)); };
+      const usual = x => { let z = 0; for (const f in x) z += (MJ.START.ting[f] || 0) * x[f]; return 1 / (1 + Math.exp(-z)); };
       const one2 = new MJ.Reader();
       for (let i = 0; i < 20; i++) one2.learn(Array.from({ length: 10 }, () => sample(usual)));
       const test = Array.from({ length: 300 }, () => sample(usual));
-      worse = Math.max(worse, loss(one2.mind, test) - loss(MJ.PRIOR, test));
+      worse = Math.max(worse, loss(one2.mind, test) - loss(MJ.START, test));
     }
     eq('遇到一般玩家，學習後的判斷誤差最多只差 0.03', worse <= 0.03, true);
   }
