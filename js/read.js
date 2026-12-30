@@ -64,6 +64,7 @@
     quickCall: { text: '一開局就急著吃碰', test: p => p.calls.some(c => c.at <= 3) },
     onlyPong: { text: '只碰不吃，已經兩組以上', test: p => p.pong >= 2 && p.chi === 0 },
     oneColor: { text: '吃碰的牌都是同一種花色或字牌', test: p => p.open >= 2 && p.meldSuits.size <= 1 },
+    lateSwap: { text: '中後段還在從手裡換牌出來打', test: p => p.turns >= 5 && p.last.how === 'hand' },
     slow: { text: '想了很久才從手裡打出這張', test: p => p.last.how !== 'drawn' && p.last.ms > 7000 && p.last.ms > 2 * p.pace },
     behind: { text: '輸得最多，心裡比較急', test: p => p.behind }
   };
@@ -84,6 +85,19 @@
       lateEdge: 1.4, lateMiddle: 0.5, follow: 0.6, pairOut: 0.4, oneSuit: 0.2, still3: -1.1, still5: -0.6, lateFresh: -0.7, earlyMiddle: -0.5
     }
   };
+
+  /*
+   * 看「玩家本人」時的起點：PRIOR 加上從真人打牌紀錄整理出來的習慣，之後再從這裡學。
+   * 只用在房主本人的座位，電腦看電腦仍用 PRIOR，所以加減這裡不影響電腦之間的實力。
+   * lateSwap：真人會先留一張安全的字牌、把手裡的牌換掉，所以還在換牌多半是還沒聽。
+   *   依據是 16 局、168 張：這樣打了 49 次，只有 4 次真的聽牌（PRIOR 原本平均猜 22%）。
+   *   後來 21 局的學習統計也相符，實際聽牌次數和預期幾乎一樣。
+   * quickCall：真人一開局就吃碰時，手牌多半還很散，離聽牌比電腦預期的遠。
+   *   三批資料（16、5、16 局）都偏同一邊，兩個 16 局各自估計約 -0.9。局數不多，所以取保守一點。
+   */
+  const HUMAN = { ting: { lateSwap: -0.8, quickCall: -0.8 }, big: {}, fold: {} };
+  const START = MJ.START = {};
+  for (const k in PRIOR) START[k] = Object.assign({}, PRIOR[k], HUMAN[k]);
 
   /* 不看動作、只看張數與吃碰時的權重（高手型使用）。 */
   const PLAIN = MJ.PLAIN = {
@@ -178,6 +192,7 @@
     if (read.ting >= 0.33) return say('快聽牌了，開始緊張', 'ting');
     if (read.big >= 0.3) return say('可能在湊大牌', 'big');
     if (read.x.slow) return { mood: '猶豫不決，手上牌很難取捨', state: 'ting', level: read.ting, why: [SIGNS.slow.text] };
+    if (read.x.lateSwap && w.ting.lateSwap <= -0.5) return { mood: '還在換牌，應該還沒聽牌', state: 'ting', level: read.ting, why: [SIGNS.lateSwap.text] };
     if (read.x.behind && read.open) return { mood: '輸了想追回來，有點急', state: 'ting', level: read.ting, why: [SIGNS.behind.text] };
     if (read.x.quickCall) return { mood: '想搶快胡小牌', state: 'ting', level: read.ting, why: [SIGNS.quickCall.text] };
     if (read.turns >= 9 && read.ting < 0.12) return { mood: '牌還很亂', state: 'ting', level: read.ting, why: [] };
@@ -222,14 +237,14 @@
       this.hands = 0;
       this.seen = 0;
       this.tally = { ting: 0, caught: 0, wrong: 0 }; // 聽牌幾局、被看穿幾局、沒聽牌卻被誤判幾局
-      this.mine = clone(PRIOR);
+      this.mine = clone(START);
       this.score = {};
       for (const k in MJ.STATES) this.score[k] = { mine: 0, base: 0, n: 0 };
       if (saved && saved.v === 1) {
         for (const k in MJ.STATES) {
           for (const f in (saved.mine || {})[k] || {}) {
             const v = saved.mine[k][f];
-            if ((f in PRIOR[k] || f in SIGNS) && Number.isFinite(v)) this.mine[k][f] = v;
+            if ((f in START[k] || f in SIGNS) && Number.isFinite(v)) this.mine[k][f] = v;
           }
           const sc = (saved.score || {})[k];
           if (sc && [sc.mine, sc.base, sc.n].every(Number.isFinite)) this.score[k] = { mine: sc.mine, base: sc.base, n: sc.n };
@@ -248,7 +263,7 @@
 
     get mind() {
       const out = {};
-      for (const k in MJ.STATES) out[k] = this.trusted(k) ? this.mine[k] : PRIOR[k];
+      for (const k in MJ.STATES) out[k] = this.trusted(k) ? this.mine[k] : START[k];
       return out;
     }
 
@@ -267,10 +282,10 @@
           const s = this.score[k];
           // 先考試再學習：分數都是用還沒看過答案時的猜測算的
           s.mine = s.mine * KEEP + lossOf(guess, y[k]);
-          s.base = s.base * KEEP + lossOf(sigmoid(dot(PRIOR[k], x)), y[k]);
+          s.base = s.base * KEEP + lossOf(sigmoid(dot(START[k], x)), y[k]);
           s.n++;
           for (const f in x) {
-            const from = PRIOR[k][f] || 0;
+            const from = START[k][f] || 0;
             const now = w[f] === undefined ? from : w[f];
             w[f] = now + RATE * ((y[k] - guess) * x[f] - PULL * (now - from));
           }
@@ -282,7 +297,7 @@
     habits() {
       if (!this.trusted('ting')) return [];
       return Object.keys(SIGNS)
-        .map(k => ({ text: SIGNS[k].text, diff: (this.mine.ting[k] || 0) - (PRIOR.ting[k] || 0) }))
+        .map(k => ({ text: SIGNS[k].text, diff: (this.mine.ting[k] || 0) - (START.ting[k] || 0) }))
         .filter(h => Math.abs(h.diff) >= 0.2)
         .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff)).slice(0, 4);
     }

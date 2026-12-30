@@ -142,7 +142,7 @@
     $('wait-leave').addEventListener('click', () => goHome());
     $('wait-start').addEventListener('click', () => session && session.isHost && session.start());
     $('copy-link').addEventListener('click', async () => {
-      const link = location.href.split('#')[0] + '#room=' + $('wait-code-text').textContent;
+      const link = location.href.split(/[?#]/)[0] + '#room=' + $('wait-code-text').textContent;
       const b = $('copy-link');
       try {
         await navigator.clipboard.writeText(link);

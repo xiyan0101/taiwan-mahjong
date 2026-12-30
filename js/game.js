@@ -58,7 +58,9 @@
       this.rivers = [[], [], [], []];
       this.trail = [[], [], [], []];  // 進出張：每家依序打了什麼、吃碰槓了什麼
       this.trailNo = 0;
-      this.passed = [false, false, false, false]; // 過水：放掉胡牌後，自己摸牌前不能再胡別人
+      // 過水：放掉之後，要等自己摸過牌才解除（吃碰不算摸牌）
+      this.passed = [false, false, false, false]; // 放掉胡：不能再胡別人的牌
+      this.missed = [[], [], [], []];             // 放掉碰：同一種牌不能再碰
       this.draws = [0, 0, 0, 0];
       this.calls = 0;
       this.claims = null;
@@ -115,6 +117,7 @@
 
     draw(seat, fromBack, afterKong) {
       this.passed[seat] = false;
+      this.missed[seat] = [];
       this.turn = seat;
       this.claims = this.replies = null;
       this.kongDraw = !!afterKong;
@@ -248,8 +251,10 @@
         if (this.canHuOn(s, t)) o.hu = true;
         if (!huOnly) {
           const c = this.countOf(s);
-          if (c[t] >= 2) o.pong = true;
-          if (c[t] >= 3) o.kong = true;
+          if (!this.missed[s].includes(t)) {
+            if (c[t] >= 2) o.pong = true;
+            if (c[t] >= 3) o.kong = true;
+          }
           if (k === 1 && t < 27) {
             const chi = [];
             for (let st = t - 2; st <= t; st++) {
@@ -302,6 +307,7 @@
       if (!ok) return false;
       this.replies[seat] = { a: a.a, s: a.s };
       if (o.hu && a.a !== 'hu') this.passed[seat] = true;
+      if (o.pong && (a.a === 'pass' || a.a === 'chi')) this.missed[seat].push(typeOf(this.last.id));
       this.resolve();
       return true;
     }
@@ -348,7 +354,6 @@
       this.track(seat, { call: r.a, t: r.a === 'chi' ? r.s : t, got: t });
       if (r.a === 'kong') return this.draw(seat, true, true);
       this.turn = seat;
-      this.passed[seat] = false;
       this.drawn = null;
       this.fresh = false;
       this.phase = 'turn';
