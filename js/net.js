@@ -148,9 +148,10 @@
       this.isHost = true;
       this.cb = cb;
       this.opt = Object.assign({
-        open: false, rounds: 1, turnSeconds: CFG.turnSeconds, claimSeconds: CFG.claimSeconds,
+        open: false, rounds: 1, lineup: 'expert', turnSeconds: CFG.turnSeconds, claimSeconds: CFG.claimSeconds,
         base: CFG.base, tai: CFG.tai
       }, opt);
+      this.opt.reader = MJ.Reader.load();
       this.members = [{ name: MJ.cleanName(name), local: true, online: true }];
       this.code = null;
       this.opened = new Promise(r => { this.markOpened = r; });
@@ -371,10 +372,11 @@
       this.dropBeacon();
       const bots = MJ.shuffle(BOT_NAMES.slice());
       const seats = this.members.map(m => ({
-        name: m.name, kind: 'human', online: m.online, member: m,
+        name: m.name, kind: 'human', online: m.online, member: m, learn: !!m.local,
         send: m.local ? v => this.cb.view(v) : view => send(m.conn, { t: 'view', view })
       }));
-      while (seats.length < 4) seats.push({ name: bots.pop(), kind: 'ai' });
+      const styles = MJ.LINEUPS[this.opt.lineup] || MJ.LINEUPS.expert;
+      for (let i = 0; seats.length < 4; i++) seats.push({ name: bots.pop(), kind: 'ai', bot: { style: styles[i] } });
       MJ.shuffle(seats);
       seats.forEach((s, i) => { if (s.member) s.member.seat = i; });
       this.table = new MJ.Table(seats, this.opt);
@@ -384,6 +386,7 @@
     /* 房主自己的操作，介面與 Guest 相同 */
 
     get me() { return this.members[0].seat; }
+    get minds() { return this.table ? this.table.minds : null; }
     act(n, a) { this.table.input(this.me, n, a); }
     ready() { this.table.setReady(this.me); }
     auto(on) { this.table.setAuto(this.me, on); }

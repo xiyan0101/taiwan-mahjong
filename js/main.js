@@ -69,12 +69,19 @@
     }
   }
 
+  /** 開房與單機共用的設定。 */
+  function roomOptions() {
+    const lineup = $('lineup').value;
+    store.set('mj-lineup', lineup);
+    return { rounds: Number($('rounds').value) || 1, lineup };
+  }
+
   function solo() {
     const name = myName();
     message('');
     const id = ++attempt;
     ui.reset();
-    const host = new MJ.Host(name, { rounds: Number($('rounds').value) || 1 }, callbacks(id));
+    const host = new MJ.Host(name, roomOptions(), callbacks(id));
     setSession(host);
     host.start();
   }
@@ -82,7 +89,7 @@
   const match = () => connect('隨機配對', '正在找人…', (name, cb, stopped) => MJ.quickMatch(name, cb, stopped));
 
   const openRoom = () => connect('好友房', '正在開房…', async (name, cb) => {
-    const host = new MJ.Host(name, { rounds: Number($('rounds').value) || 1 }, cb);
+    const host = new MJ.Host(name, roomOptions(), cb);
     await host.open();
     return host;
   });
@@ -119,6 +126,8 @@
     ui.init();
     hero();
     $('nick').value = store.get('mj-name') || '';
+    const lineup = store.get('mj-lineup');
+    if (lineup && MJ.LINEUPS[lineup]) $('lineup').value = lineup;
 
     $('home-form').addEventListener('submit', e => { e.preventDefault(); match(); });
     $('go-solo').addEventListener('click', solo);
@@ -146,8 +155,21 @@
     $('t-leave').addEventListener('click', askLeave);
     $('ask-leave').addEventListener('close', () => { if ($('ask-leave').returnValue === 'go') goHome(); });
     for (const b of document.querySelectorAll('[data-open]')) {
-      b.addEventListener('click', () => $(b.dataset.open).showModal());
+      b.addEventListener('click', () => {
+        if (b.dataset.open === 'memory') ui.drawMemory(MJ.Reader.load());
+        $(b.dataset.open).showModal();
+      });
     }
+    // 清掉就救不回來，所以要按兩次
+    const forget = $('forget');
+    const ask = on => { forget.textContent = on ? '再按一次就清除' : '清除記憶'; };
+    forget.addEventListener('click', () => {
+      if (forget.textContent === '清除記憶') return ask(true);
+      MJ.Reader.forget();
+      ui.drawMemory(new MJ.Reader());
+      ask(false);
+    });
+    $('memory').addEventListener('close', () => ask(false));
     window.addEventListener('beforeunload', e => {
       if (session && session.isHost && session.table && session.hasGuests()) e.preventDefault();
     });

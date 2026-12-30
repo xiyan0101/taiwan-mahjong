@@ -56,6 +56,8 @@
       this.melds = [[], [], [], []];
       this.flowers = [[], [], [], []];
       this.rivers = [[], [], [], []];
+      this.trail = [[], [], [], []];  // 進出張：每家依序打了什麼、吃碰槓了什麼
+      this.trailNo = 0;
       this.passed = [false, false, false, false]; // 過水：放掉胡牌後，自己摸牌前不能再胡別人
       this.draws = [0, 0, 0, 0];
       this.calls = 0;
@@ -102,6 +104,11 @@
       if (this.phase !== 'over' || this.matchOver) return false;
       this.deal();
       return true;
+    }
+
+    /** 記下一筆進出張。只記牌桌上人人看得到的事。 */
+    track(seat, entry) {
+      this.trail[seat].push(Object.assign({ n: ++this.trailNo }, entry));
     }
 
     /* ---------- 摸牌 ---------- */
@@ -199,6 +206,7 @@
           this.melds[seat].push({ k: 'ankan', t: a.t, ids: this.take(seat, a.t, 4), from: seat });
           this.calls++;
           this.log('ankan', { seat });
+          this.track(seat, { call: 'ankan' });
           this.draw(seat, true, true);
           return true;
         case 'kakan':
@@ -220,6 +228,10 @@
 
     discard(seat, id) {
       const t = typeOf(id);
+      // 摸打：剛摸的直接打掉；手打：從手牌換出來；吃碰後打：剛吃碰完打的
+      const how = !this.fresh ? 'call' : id === this.drawn ? 'drawn' : 'hand';
+      this.track(seat, { out: t, how, ms: this.thinkMs || 0 });
+      this.thinkMs = 0;
       this.hands[seat] = this.hands[seat].filter(x => x !== id);
       this.rivers[seat].push(id);
       this.last = { seat, id };
@@ -262,6 +274,7 @@
       this.fresh = false;
       this.last = { seat, id, kong: true };
       this.log('kakan', { seat, tile: id });
+      this.track(seat, { call: 'kakan', t });
       const claims = {};
       for (let k = 1; k <= 3; k++) {
         const s = (seat + k) % 4;
@@ -332,6 +345,7 @@
         this.melds[seat].push({ k: r.a, t, ids: this.take(seat, t, n).concat(id), from, got: id });
       }
       this.log(r.a, { seat, tile: id });
+      this.track(seat, { call: r.a, t: r.a === 'chi' ? r.s : t, got: t });
       if (r.a === 'kong') return this.draw(seat, true, true);
       this.turn = seat;
       this.passed[seat] = false;
@@ -470,6 +484,7 @@
           hand: over ? this.hands[s].slice() : null,
           flowers: this.flowers[s].slice(),
           river: this.rivers[s].slice(),
+          trail: this.trail[s].slice(),
           melds: this.melds[s].map(m => (m.k === 'ankan' && s !== seat && !over)
             ? { k: 'ankan', t: null, ids: null }
             : { k: m.k, t: m.t, ids: m.ids.slice(), from: m.from, got: m.got })

@@ -151,6 +151,7 @@
     S.timerTotal = v.timer ? v.timer.total : 0;
     S.nextEnd = v.nextIn ? now + v.nextIn : 0;
 
+    S.reads = reading ? MJ.readTable(v, minds()) : null;
     for (let r = 1; r < 4; r++) drawOpponent(r);
     for (let r = 0; r < 4; r++) drawRiver(r);
     drawCompass();
@@ -168,7 +169,8 @@
 
   function who(p, s) {
     const v = S.v;
-    const tag = !p.online ? '斷線' : p.auto ? '託管' : p.ai ? '電腦' : '';
+    const style = MJ.STYLES[p.style];
+    const tag = !p.online ? '斷線' : p.auto ? '託管' : p.ai ? (style ? style.name : '電腦') : '';
     const dealer = s === v.dealer ? h('span', 'dealer', v.lian ? `莊・連${v.lian}` : '莊') : null;
     return h('header', 'who',
       h('span', 'seat-wind', MJ.WINDS[p.wind]),
@@ -178,18 +180,74 @@
       h('span', 'score' + (p.score < 0 ? ' neg' : ''), signed(p.score)));
   }
 
+  /* ---------- 讀牌：每家現在看起來是什麼狀態 ---------- */
+
+  const READING = 'mj-reading';
+  let reading = true;
+  try { reading = localStorage.getItem(READING) !== 'off'; } catch (e) { /* 用預設值 */ }
+  const minds = () => (session && session.minds) || null;
+
+  /** 畫面上要顯示的判讀；沒開讀牌時是 null。 */
+  function moodOf(s) {
+    if (!S.reads) return null;
+    const m = minds();
+    const e = MJ.explain(S.reads[s], m && m[s]);
+    return { mood: e.mood, why: e.why, hot: e.level >= 0.6 ? 2 : e.level >= 0.33 ? 1 : 0,
+      ting: S.reads[s].turns < 3 ? null : Math.round(S.reads[s].ting * 100) };
+  }
+  function moodEl(m, lead) {
+    if (!m) return null;
+    return h('div', 'mood hot' + m.hot,
+      h('span', 'mood-name', (lead || '') + m.mood),
+      m.ting === null ? null : h('span', 'mood-pct', `聽牌 ${m.ting}%`),
+      ...m.why.map(t => h('small', 'mood-why', t)));
+  }
+
+  function setReading(on) {
+    reading = on;
+    try { localStorage.setItem(READING, on ? 'on' : 'off'); } catch (e) { /* 忽略 */ }
+    $('t-read').setAttribute('aria-pressed', String(on));
+    if (!S.v) return;
+    S.reads = on ? MJ.readTable(S.v, minds()) : null;
+    for (let r = 1; r < 4; r++) drawOpponent(r);
+    drawMine();
+  }
+
+  /** 首頁「電腦對你的了解」。 */
+  function drawMemory(reader) {
+    const { hands, seen, tally } = reader;
+    const out = [];
+    if (!hands) {
+      out.push(h('p', '', '還沒有紀錄。單機練習或自己開房時，每打完一局，電腦會攤牌對答案，慢慢記住你的打牌習慣。'));
+    } else {
+      out.push(h('ul', '',
+        h('li', '', `看過你 ${hands} 局、${seen} 張打出的牌。`),
+        h('li', '', `你聽牌 ${tally.ting} 局，被看穿 ${tally.caught} 局；沒聽牌卻被誤判 ${tally.wrong} 局。`),
+        h('li', '', reader.trusted('ting') ? '已經改用你自己的習慣來判讀。' : '還在觀察，目前先用一般人的習慣判讀。')));
+      const list = reader.habits();
+      if (list.length) {
+        out.push(h('h3', '', '你和一般人不一樣的地方'), h('ul', '', ...list.map(x =>
+          h('li', '', `${x.text}：${x.diff > 0 ? '你這樣做時，更可能已經聽牌' : '你這樣做時，通常還沒聽牌'}。`))));
+      }
+    }
+    out.push(h('p', 'fine', '紀錄只存在這台裝置的瀏覽器裡，不會上傳。'));
+    $('memory-body').replaceChildren(...out);
+    $('forget').disabled = !hands;
+  }
+
   function drawOpponent(r) {
     const s = seatAt(r);
     const v = S.v;
     const p = v.players[s];
     const el = $('opp-' + r);
+    const mood = moodOf(s);
     el.classList.toggle('active', v.phase === 'turn' && v.turn === s);
-    fill(el, [p.name, p.wind, p.score, p.count, p.hand, p.flowers, p.melds, p.online, p.auto, p.ai, v.dealer, v.lian], () => {
+    fill(el, [p.name, p.wind, p.score, p.count, p.hand, p.flowers, p.melds, p.online, p.auto, p.ai, v.dealer, v.lian, mood], () => {
       const hand = h('div', 'backs' + (p.hand ? ' open' : ''));
       if (p.hand) for (const id of p.hand.slice().sort(byType)) hand.append(tile(id));
       else for (let i = 0; i < p.count; i++) hand.append(MJ.tileEl(null));
       hand.setAttribute('aria-label', `手牌 ${p.count} 張`);
-      return [who(p, s), hand,
+      return [who(p, s), moodEl(mood) || '', hand,
         h('div', 'melds', ...p.melds.map(meldEl)),
         h('div', 'flowers', ...p.flowers.map(id => tile(id)))];
     });
@@ -278,7 +336,8 @@
       if (again) again.focus();
     }
     el.classList.toggle('turn', turn);
-    fill($('my-info'), [p.name, p.wind, p.score, p.auto, v.dealer, v.lian], () => [who(p, v.me)]);
+    const mood = moodOf(v.me);
+    fill($('my-info'), [p.name, p.wind, p.score, p.auto, v.dealer, v.lian, mood], () => [who(p, v.me), moodEl(mood, '別人眼中的你：') || '']);
     fill($('my-flowers'), p.flowers, () => p.flowers.map(id => tile(id)));
     fill($('my-melds'), p.melds, () => p.melds.map(meldEl));
     $('t-auto').setAttribute('aria-pressed', String(!!p.auto));
@@ -407,6 +466,8 @@
       }
       for (const w of r.winners) out.push(winnerEl(w, r));
       out.push(scoreTable(r));
+      const seen = verdict();
+      if (seen) out.push(h('p', 'res-sub', seen));
       const row = h('div', 'res-actions');
       row.append(button('btn small', () => { el.hidden = true; $('peek').hidden = false; }, '看牌桌'));
       if (v.matchOver) {
@@ -446,6 +507,24 @@
       tiles, side,
       h('ul', 'res-items', ...w.items.map(i => h('li', '', i.name, h('b', '', String(i.tai))))),
       w.dealerPaysExtra ? h('p', 'res-sub', `莊家另外多付 ${w.dealerPaysExtra} 台。`) : null);
+  }
+
+  /** 攤牌後告訴玩家：電腦原本怎麼猜你，猜對了沒。 */
+  function verdict() {
+    const v = S.v;
+    if (!reading || !v.players[v.me].hand) return null;
+    const m = minds();
+    const read = MJ.readTable(v, m)[v.me];
+    if (read.turns < 3) return null;
+    const p = v.players[v.me];
+    const won = v.result.winners.some(w => w.seat === v.me);
+    const c = MJ.countTypes(p.hand.map(typeOf));
+    const ting = won || (p.hand.length === myNeed() * 3 + 1 && MJ.shanten(c, myNeed()) === 0);
+    const guess = read.ting >= 0.5;
+    const pct = Math.round(read.ting * 100);
+    return `從你的進出張看，別人會覺得你有 ${pct}% 機率聽牌。` +
+      (ting ? (guess ? '你確實聽牌了，被看穿。' : '你其實聽牌了，藏得很好。')
+        : (guess ? '你其實還沒聽牌，成功唬到人。' : '你確實還沒聽牌。'));
   }
 
   function scoreTable(r) {
@@ -553,6 +632,8 @@
       $('t-say').setAttribute('aria-expanded', String(!m.hidden));
     });
     $('t-auto').addEventListener('click', () => session.auto($('t-auto').getAttribute('aria-pressed') !== 'true'));
+    $('t-read').addEventListener('click', () => setReading(!reading));
+    setReading(reading);
     const snd = $('t-sound');
     const showSound = () => snd.setAttribute('aria-pressed', String(MJ.sound.on));
     snd.addEventListener('click', () => { MJ.sound.toggle(); showSound(); });
@@ -571,7 +652,7 @@
   }
 
   MJ.ui = {
-    init, show, reset, render, renderWait, talk, h, tile,
+    init, show, reset, render, renderWait, talk, h, tile, drawMemory,
     use(s) { session = s; },
     link(ok) { $('link-note').hidden = ok; }
   };

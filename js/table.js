@@ -1,7 +1,8 @@
 /*
  * 牌桌：把牌局、四個座位（真人或電腦）與計時接在一起。只在房主的瀏覽器執行。
  *
- * seats[i] = { name, kind: 'human' | 'ai', online, auto, send(view) }
+ * seats[i] = { name, kind: 'human' | 'ai', bot: { style }, learn, online, auto, send(view) }
+ *   learn 為真的座位（房主本人），讀心型電腦會在每局結束後對答案、記住他的習慣。
  */
 (function (MJ) {
   'use strict';
@@ -20,7 +21,12 @@
       this.deadline = [0, 0, 0, 0];
       this.total = [0, 0, 0, 0];
       this.ready = new Set();
+      this.askedAt = [0, 0, 0, 0];
+      this.samples = [];
     }
+
+    /** 每個座位專用的判讀權重；沒有學過的座位用一般值。 */
+    get minds() { return this.seats.map(s => (s.learn && this.opt.reader ? this.opt.reader.mind : null)); }
 
     start() {
       this.game = new MJ.Game({ rounds: this.opt.rounds, base: this.opt.base, tai: this.opt.tai });
@@ -57,6 +63,7 @@
       this.ready.clear();
       this.resultUntil = 0;
       if (g.phase === 'over') {
+        this.review();
         if (!g.matchOver) {
           this.resultUntil = Date.now() + RESULT_SECONDS * 1000;
           this.later(RESULT_SECONDS * 1000, () => this.next());
@@ -67,6 +74,23 @@
       this.broadcast();
     }
 
+    /** 攤牌後對答案。一局打完才做，打牌途中電腦不會知道這些。 */
+    review() {
+      const { reader } = this.opt;
+      if (reader && this.samples.length) {
+        reader.learn(this.samples);
+        reader.save();
+      }
+      this.samples = [];
+    }
+
+    /** 記下玩家打這張牌時的進出張與實際狀態，留到攤牌後對答案。 */
+    note(s, before) {
+      const g = this.game;
+      const { x } = MJ.readTable(g.viewFor((s + 1) % 4))[s];
+      this.samples.push({ x, y: MJ.truthOf(g.countOf(s), g.melds[s], before) });
+    }
+
     arm(s, extra) {
       const g = this.game;
       const step = g.step;
@@ -75,12 +99,13 @@
       this.timers.delete(this.armed[s]);
       if (this.isBot(s)) {
         this.armed[s] = this.later(extra + (turn ? rnd(650, 1250) : rnd(450, 850)), () => {
-          if (g.step === step && g.legal(s) && this.isBot(s)) this.apply(s, MJ.decide(g.viewFor(s)));
+          if (g.step === step && g.legal(s) && this.isBot(s)) this.apply(s, MJ.decide(g.viewFor(s), this.seats[s].bot, this.minds));
         });
         return;
       }
       const ms = extra + (turn ? this.opt.turnSeconds : this.opt.claimSeconds) * 1000;
       this.total[s] = ms;
+      this.askedAt[s] = Date.now() + extra;
       this.deadline[s] = Date.now() + ms;
       // 留一點時間給網路延遲
       this.armed[s] = this.later(ms + 1200, () => {
@@ -102,10 +127,12 @@
       } else this.apply(s, { a: 'pass' });
     }
 
-    apply(s, a) {
+    /** done 在動作成立之後、牌局往下走之前呼叫。 */
+    apply(s, a, done) {
       const g = this.game;
       const step = g.step;
       if (!g.act(s, a)) { this.sendTo(s); return false; }
+      if (done) done();
       if (g.step !== step) this.changed();
       else this.sendTo(s); // 已回應，但還在等別人
       return true;
@@ -115,7 +142,14 @@
     input(s, step, a) {
       if (!this.game || this.game.phase === 'over' || step !== this.game.step) return this.sendTo(s);
       this.seats[s].misses = 0;
-      this.apply(s, a);
+      const g = this.game;
+      const out = g.phase === 'turn' && a && a.a === 'discard';
+      if (!out) return this.apply(s, a);
+      const learn = this.seats[s].learn && this.opt.reader;
+      const before = learn ? MJ.bestShanten(g.countOf(s), g.need(s)) : 0;
+      g.thinkMs = Math.max(1, Date.now() - this.askedAt[s]);
+      this.apply(s, a, learn ? () => this.note(s, before) : null);
+      g.thinkMs = 0;
     }
 
     setReady(s) {
@@ -164,6 +198,7 @@
         const seat = this.seats[i];
         p.name = seat.name;
         p.ai = seat.kind === 'ai';
+        p.style = seat.bot ? seat.bot.style : null;
         p.online = seat.online;
         p.auto = seat.auto;
         p.ready = v.phase === 'over' && (this.isBot(i) || this.ready.has(i));
