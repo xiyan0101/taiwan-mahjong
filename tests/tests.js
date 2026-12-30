@@ -47,6 +47,15 @@
     eq(`${name} = ${want} 台`, { tai: r.tai, names: r.names }, { tai: want, names: names.slice().sort() });
   }
 
+  function mulberry(a) {
+    return () => {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
   /* ---------- 胡牌與聽牌 ---------- */
   const win = s => MJ.isWin(MJ.countTypes(T(s)), 5);
   eq('五組順子加一對可以胡', win('123m 456m 789m 123p 456p 99s'), true);
@@ -214,6 +223,7 @@
     eq('別人看不到暗槓是什麼', v.players[0].melds[0], { k: 'ankan', t: null, ids: null });
     eq('別人看不到手牌與摸牌', [v.players[0].hand, v.drawn], [null, null]);
     eq('資料中沒有牌牆', JSON.stringify(v).includes('wall'), false);
+    eq('進出張紀錄不會洩漏暗槓', v.players[0].trail.map(e => [e.call, e.t, e.out]), [['ankan', undefined, undefined]]);
   }
   {
     const g = game([
@@ -242,26 +252,105 @@
     eq('3000 組隨機牌：向聽 -1 等同於胡牌', bad, 0);
   }
 
-  /* ---------- 四個電腦打完整場 ---------- */
-  function mulberry(a) {
-    return () => {
-      a |= 0; a = a + 0x6D2B79F5 | 0;
-      let t = Math.imul(a ^ a >>> 15, 1 | a);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
+  /* ---------- 高手電腦：吃碰槓與防守 ---------- */
+  const FAR = ['1479m 258p 369s 東南西北 中發白', '258m 147p 147s 東南西北 中發白', '147m 258p 258s 東南西北 中發白', '369m 369p 369s 東南西北 中發白'];
+  const asExpert = v => MJ.decide(v, { style: 'expert' });
+  {
+    // 1 家的牌很散，0 家打一萬
+    const g = game(['1m 222333p 123s 777s 99s 9p 南', '11m 58m 26p 49p 369s 西西北 發白', junk[1], junk[2]]);
+    g.act(0, { a: 'discard', tile: idOf(g, 0, '1m') });
+    eq('牌很散時不碰沒有台的牌', [g.legal(1).pong, asExpert(g.viewFor(1)).a], [true, 'pass']);
+    eq('新手型常常照碰', Array.from({ length: 60 }, () => MJ.decide(g.viewFor(1), { style: 'rookie' }).a)
+      .filter(a => a === 'pong').length > 30, true);
   }
-  function census(g) {
+  {
+    const g = game(['中 222333p 123s 777s 555s 南', '中中 123m 456m 789m 45p 99s 2s', junk[1], '2568m 147p 369s 東南西北 發白']);
+    g.act(0, { a: 'discard', tile: idOf(g, 0, '中') });
+    eq('碰了就聽牌、又有台，會碰', asExpert(g.viewFor(1)).a, 'pong');
+  }
+  {
+    // 1 家的五筒要拿來組四五六筒和當眼，槓下去會少一組順子
+    const g = game(['5p 222333s 777s 東東東 南 888p', '123m 456m 789m 45556p 19s', '247m 147p 369s 東南西北 中發白', '258m 147p 169s 西西西北北 白白']);
+    g.act(0, { a: 'discard', tile: idOf(g, 0, '5p') });
+    eq('槓了會弄壞牌型就不槓', [g.legal(1).kong, asExpert(g.viewFor(1)).a === 'kong'], [true, false]);
+  }
+  {
+    // 2 家看起來聽牌了，剩沒幾張可摸，自己的牌還很遠
+    const g = game(FAR);
+    const v = g.viewFor(0);
+    v.left = 6;
+    v.players[2].trail = T('4m 7m 6s').map((out, i) => ({ out, how: 'hand', ms: 0, n: 900 + i }));
+    const reads = [0, 1, 2, 3].map(s => ({ ting: s === 2 ? 0.95 : 0, big: 0, fold: 0, suit: 0 }));
+    const out = MJ.typeOf(MJ.expert(v, reads).tile);
+    eq('胡不了又有人聽牌時，打他打過的安全牌', T('4m 7m 6s').includes(out), true);
+  }
+
+  /* ---------- 讀進出張 ---------- */
+  {
+    /** '手東 摸5m' → 2 家依序從手裡打東風、摸五萬就打 */
+    const read = (moves, mind) => {
+      const v = game(FAR).viewFor(0);
+      v.players[2].trail = moves.trim().split(/\s+/).map((m, i) => ({ out: one(m.slice(1)), how: m[0] === '摸' ? 'drawn' : 'hand', ms: 900, n: 10 + i }));
+      return MJ.readTable(v, mind)[2];
+    };
+    const has = (r, ...keys) => keys.map(k => !!r.x[k]);
+    eq('看得出拆對子與拆搭子', [has(read('手東 手9s 手9s'), 'pairOut', 'partOut'), has(read('手東 手4p 手5p'), 'pairOut', 'partOut')],
+      [[true, false], [false, true]]);
+    eq('看得出連續摸打', [has(read('手東 摸9s 摸1m'), 'still3'), has(read('手東 摸9s 摸1m 摸西'), 'still3')], [[false], [true]]);
+    const plainRow = '手東 手9s 手1m 手西 手1p 手9m 手1s 手北 手8p';
+    const calm = read(plainRow);
+    const still = read('手東 手9s 手5m 手4p 手5s 摸9m 摸1s 摸北 摸8p');
+    eq('摸什麼打什麼的人，聽牌機率比較高', still.ting > calm.ting * 2, true);
+    eq('才打兩張時不下判斷', MJ.explain(read('手東 手9s')).mood, '還看不出來');
+    const e = MJ.explain(read('手東 手9s 手5m 手4p 手5s 手6s 摸1s 摸北 摸8p 摸4m 摸2p 摸南 摸3s'));
+    eq('會說明理由', [e.state, e.why.length > 0], ['ting', true]);
+
+    /* ---------- 學習：對答案後才調整，而且不會越學越差 ---------- */
+    const rand = mulberry(7);
+    const sample = habit => {
+      const r = read(Array.from({ length: 6 + Math.floor(rand() * 8) }, () => (rand() < 0.5 ? '手' : '摸') + ['東', '9s', '5m', '4p', '2s', '7m'][Math.floor(rand() * 6)]).join(' '));
+      return { x: r.x, y: { ting: rand() < habit(r.x) ? 1 : 0, big: 0, fold: 0 } };
+    };
+    const loss = (mind, list) => list.reduce((a, s) => {
+      let z = 0;
+      for (const k in s.x) z += (mind.ting[k] || 0) * s.x[k];
+      const p = 1 / (1 + Math.exp(-z));
+      return a - Math.log(Math.max(1e-6, s.y.ting ? p : 1 - p));
+    }, 0) / list.length;
+    // 這位玩家的習慣和一般人相反：摸打代表牌很爛，拆搭子才是聽牌
+    const odd = x => (x.partOut ? 0.85 : x.still3 ? 0.03 : 0.1);
+    const reader = new MJ.Reader();
+    reader.learn(Array.from({ length: 20 }, () => sample(odd)));
+    eq('看得不夠多時先用一般判斷', same(reader.mind, MJ.PRIOR), true);
+    for (let i = 0; i < 40; i++) reader.learn(Array.from({ length: 10 }, () => sample(odd)));
+    const exam = Array.from({ length: 400 }, () => sample(odd));
+    eq('看了四十局後，比起始判斷更懂這位玩家', [reader.trusted('ting'), loss(reader.mind, exam) < loss(MJ.PRIOR, exam)], [true, true]);
+    const again = new MJ.Reader(JSON.parse(JSON.stringify(reader)));
+    eq('記憶存檔後可以完整讀回', same(again.mind, reader.mind) && again.hands === reader.hands, true);
+    eq('壞掉的存檔不會影響判斷', same(new MJ.Reader({ v: 1, mine: { ting: { one: 'x', junk: 9 } }, score: { ting: { n: 'a' } } }).mind, MJ.PRIOR), true);
+    let worse = 0;
+    for (let k = 0; k < 20; k++) { // 照一般習慣打的人：學習後不該明顯變差
+      const usual = x => { let z = 0; for (const f in x) z += (MJ.PRIOR.ting[f] || 0) * x[f]; return 1 / (1 + Math.exp(-z)); };
+      const one2 = new MJ.Reader();
+      for (let i = 0; i < 20; i++) one2.learn(Array.from({ length: 10 }, () => sample(usual)));
+      const test = Array.from({ length: 300 }, () => sample(usual));
+      worse = Math.max(worse, loss(one2.mind, test) - loss(MJ.PRIOR, test));
+    }
+    eq('遇到一般玩家，學習後的判斷誤差最多只差 0.03', worse <= 0.03, true);
+  }
+
+  /* ---------- 四個電腦打完整場 ---------- */  function census(g) {
     const all = g.wall.concat(...g.hands, ...g.flowers, ...g.rivers, ...g.melds.map(ms => ms.flatMap(m => m.ids)));
     // 搶槓的那張牌退出面子後暫時只記在結果裡
     if (g.phase === 'over' && g.result.kind === 'rob') all.push(g.last.id);
     return all.length === 144 && new Set(all).size === 144;
   }
-  MJ.simulate = function (matches, seed) {
+  MJ.simulate = function (matches, seed, styles) {
     const st = { hands: 0, draw: 0, tsumo: 0, ron: 0, rob: 0, flower: 0, multi: 0, tai: 0, wins: 0, maxTai: 0,
       problems: [], items: {}, steps: 0, longestRiver: 0 };
     for (let m = 0; m < matches; m++) {
       const g = new MJ.Game({ rounds: 1, rand: mulberry(seed + m) });
+      const bots = (styles || ['expert', 'expert', 'expert', 'expert']).map(style => ({ style }));
       g.deal();
       for (let guard = 0; guard < 60000; guard++) {
         if (!census(g)) { st.problems.push(`第 ${m} 場牌數不對`); break; }
@@ -286,7 +375,7 @@
           if (!v.opts) continue;
           const size = g.hands[s].length + 3 * g.melds[s].length;
           if (size !== (g.phase === 'turn' ? 17 : 16)) st.problems.push(`手牌張數錯誤 ${size}`);
-          acted = g.act(s, MJ.decide(v));
+          acted = g.act(s, MJ.decide(v, bots[s]));
           if (!acted) st.problems.push('電腦做了不合法的動作');
           st.steps++;
         }
@@ -302,6 +391,10 @@
     const st = MJ.simulate(60, 20261230);
     const ms = performance.now() - t0;
     eq('四個電腦打完 60 場，牌數、分數、流程都正確', st.problems, []);
+    for (const k in MJ.LINEUPS) {
+      const styles = MJ.LINEUPS[k].concat('reader');
+      eq(`對手組合「${k}」打完 8 場都合法`, MJ.simulate(8, 77, styles).problems, []);
+    }
     st.avgTai = +(st.tai / st.wins).toFixed(2);
     st.msPerDecision = +(ms / st.steps).toFixed(2);
     const p = document.createElement('pre');
