@@ -29,6 +29,16 @@
         <small>和線上的人湊一桌</small></button>
       <button type="button" class="btn" id="go-solo">單機練習
         <small>和三個電腦打，不用連線</small></button>
+      <div class="make-row">
+        <label for="lineup">電腦對手</label>
+        <select id="lineup">
+          <option value="reader">讀心：高手底子，會記住你的習慣</option>
+          <option value="expert">高手：吃碰槓都精打細算</option>
+          <option value="mixed">混搭：讀心、隨緣、新手各一</option>
+          <option value="rookie">新手：隨意吃碰，好贏</option>
+          <option value="lucky">隨緣：憑運氣亂打，最好贏</option>
+        </select>
+      </div>
     </form>
     <div class="friends">
       <h2>和朋友打</h2>
@@ -49,7 +59,10 @@
         <button type="button" class="btn small" id="go-room">開房間</button>
       </div>
     </div>
-    <button type="button" class="link" data-open="rules">規則與台數表</button>
+    <div class="links">
+      <button type="button" class="link" data-open="rules">規則與台數表</button>
+      <button type="button" class="link" data-open="memory">電腦對你的了解</button>
+    </div>
     <p id="home-msg" class="msg" role="status"></p>
   </section>
 </main>
@@ -110,6 +123,7 @@
     <div id="callouts" aria-live="polite"></div>
     <nav class="tools">
       <button type="button" class="tool" id="t-auto" aria-pressed="false">託管</button>
+      <button type="button" class="tool" id="t-read" aria-pressed="true">讀牌</button>
       <button type="button" class="tool" id="t-say" aria-haspopup="true" aria-expanded="false">說話</button>
       <button type="button" class="tool" id="t-sound" aria-pressed="true">聲音</button>
       <button type="button" class="tool" data-open="rules">台數</button>
@@ -142,6 +156,15 @@
   <form method="dialog"><button class="btn small">關閉</button></form>
 </dialog>
 
+<dialog id="memory" class="sheet narrow" aria-labelledby="memory-h">
+  <h2 id="memory-h">電腦對你的了解</h2>
+  <div class="sheet-body" id="memory-body"></div>
+  <form method="dialog" class="row">
+    <button type="button" class="btn small" id="forget">清除記憶</button>
+    <button class="btn small">關閉</button>
+  </form>
+</dialog>
+
 <dialog id="ask-leave" class="sheet narrow" aria-labelledby="leave-h">
   <h2 id="leave-h">要離開牌桌嗎？</h2>
   <p id="leave-text"></p>
@@ -154,7 +177,9 @@
 <script src="js/config.js"></script>
 <script src="js/rules.js"></script>
 <script src="js/game.js"></script>
+<script src="js/read.js"></script>
 <script src="js/ai.js"></script>
+<script src="js/bots.js"></script>
 <script src="js/table.js"></script>
 <script src="js/net.js"></script>
 <script src="js/art.js"></script>
