@@ -149,7 +149,7 @@ button { touch-action: manipulation; }
 .make-row label { flex: none; }
 #code { text-transform: uppercase; letter-spacing: .14em; }
 #code::placeholder { letter-spacing: 0; }
-.door .link { align-self: flex-start; }
+.links { display: flex; flex-wrap: wrap; gap: 0 24px; }
 .msg { min-height: 1.6em; color: var(--red-deep); font-weight: 700; }
 
 @media (max-width: 820px) {
@@ -228,6 +228,19 @@ button { touch-action: manipulation; }
 .opp.active .who { background: var(--gold); color: var(--ink); }
 .opp.active .who .score, .opp.active .who .tag { color: var(--ink); }
 .opp .who .score { margin-left: auto; }
+/* 讀牌 */
+.mood { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; padding-left: 9px; border-left: 3px solid var(--cream-dim); font-size: 14px; line-height: 1.4; }
+.mood.hot1 { border-color: var(--gold); }
+.mood.hot2 { border-color: #ff7a66; }
+.mood-name { font-weight: 700; }
+.mood-pct { font-variant-numeric: tabular-nums; }
+.mood.hot1 .mood-pct { color: var(--gold); }
+.mood.hot2 .mood-pct { color: #ffb3a6; font-weight: 700; }
+.mood-why { flex-basis: 100%; font-size: 13px; color: var(--cream-dim); }
+.opp-top .mood { max-width: 300px; }
+.my-info .mood { margin-top: 3px; }
+.my-info .mood-why { display: none; }
+
 .backs { display: flex; flex-wrap: wrap; row-gap: 6px; }
 .backs .tile { --w: 14px; }
 .backs.open { gap: 6px 1px; }
@@ -365,6 +378,7 @@ button { touch-action: manipulation; }
 }
 .tool:hover { background: rgba(6, 34, 32, .95); }
 #t-sound[aria-pressed="false"] { text-decoration: line-through; opacity: .7; }
+#t-read[aria-pressed="false"] { text-decoration: line-through; opacity: .7; }
 #t-auto[aria-pressed="true"] { background: var(--gold); color: var(--ink); font-weight: 700; }
 .say-menu { position: absolute; top: 42px; right: 0; display: grid; gap: 4px; padding: 6px; border-radius: 12px; background: var(--cream); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 .say-menu button { min-width: 140px; min-height: 42px; border: 0; border-radius: 8px; background: none; color: var(--ink); text-align: left; padding: 6px 12px; cursor: pointer; }
@@ -459,6 +473,9 @@ button { touch-action: manipulation; }
 .port .who .who-name { font-size: 21px; }
 .port .who .tag, .port .dealer { font-size: 17px; }
 .port .seat-wind { width: 30px; height: 30px; font-size: 19px; }
+.port .mood { font-size: 18px; }
+.port .mood-why { display: none; }
+.port .opp-top .mood { max-width: none; }
 .port .backs .tile { --w: 16px; }
 .port .backs.open .tile { --w: 24px; }
 .port .opp .melds .tile { --w: 29px; }
@@ -515,6 +532,7 @@ button { touch-action: manipulation; }
 .sheet.narrow { width: min(400px, calc(100vw - 32px)); }
 .sheet::backdrop { background: rgba(4, 22, 20, .65); }
 .sheet h2 { font-size: 22px; }
+.sheet h3 { font-size: 17px; }
 .sheet-body { overflow-y: auto; min-height: 0; display: grid; gap: 16px; }
 .sheet ul { padding-left: 1.2em; display: grid; gap: 6px; }
 .sheet table { border-collapse: collapse; width: 100%; font-size: 15px; }
